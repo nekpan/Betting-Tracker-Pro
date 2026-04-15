@@ -1,14 +1,29 @@
 import { Router } from "express";
 import { db, betsTable, selectionsTable, systemStakesTable } from "@workspace/db";
+import { eq, inArray } from "drizzle-orm";
 import { computeBetTotals, getBetStatus } from "../lib/betUtils";
+import { requireAuth } from "../middlewares/requireAuth";
 
 const router = Router();
 
+router.use(requireAuth);
+
+async function getUserBetsAndSelections(userId: string) {
+  const allBets = await db.select().from(betsTable).where(eq(betsTable.userId, userId));
+  const betIds = allBets.map((b) => b.id);
+  const allSelections = betIds.length
+    ? await db.select().from(selectionsTable).where(inArray(selectionsTable.betId, betIds))
+    : [];
+  const allSystems = betIds.length
+    ? await db.select().from(systemStakesTable).where(inArray(systemStakesTable.betId, betIds))
+    : [];
+  return { allBets, allSelections, allSystems };
+}
+
 // GET /reports/summary
 router.get("/summary", async (req, res): Promise<void> => {
-  const allBets = await db.select().from(betsTable);
-  const allSelections = await db.select().from(selectionsTable);
-  const allSystems = await db.select().from(systemStakesTable);
+  const userId = (req as any).userId as string;
+  const { allBets, allSelections, allSystems } = await getUserBetsAndSelections(userId);
 
   let totalStake = 0;
   let totalReturn = 0;
@@ -30,7 +45,6 @@ router.get("/summary", async (req, res): Promise<void> => {
 
   const totalProfit = totalReturn - totalStake;
   const roi = totalStake > 0 ? (totalProfit / totalStake) * 100 : 0;
-  // Yield = profit / total staked across all selections' implied stakes
   const yieldPct = totalStake > 0 ? (totalProfit / totalStake) * 100 : 0;
 
   const totalSelections = allSelections.length;
@@ -55,17 +69,13 @@ router.get("/summary", async (req, res): Promise<void> => {
 
 // GET /reports/monthly
 router.get("/monthly", async (req, res): Promise<void> => {
-  const allBets = await db.select().from(betsTable);
-  const allSelections = await db.select().from(selectionsTable);
-  const allSystems = await db.select().from(systemStakesTable);
+  const userId = (req as any).userId as string;
+  const { allBets, allSelections, allSystems } = await getUserBetsAndSelections(userId);
 
-  const monthlyMap: Record<
-    string,
-    { bets: number; stake: number; totalReturn: number; profit: number }
-  > = {};
+  const monthlyMap: Record<string, { bets: number; stake: number; totalReturn: number; profit: number }> = {};
 
   for (const bet of allBets) {
-    const monthKey = String(bet.date).slice(0, 7); // YYYY-MM
+    const monthKey = String(bet.date).slice(0, 7);
     const sels = allSelections.filter((s) => s.betId === bet.id);
     const sys = allSystems.filter((s) => s.betId === bet.id);
     const totals = computeBetTotals(sels, sys);
@@ -96,7 +106,8 @@ router.get("/monthly", async (req, res): Promise<void> => {
 
 // GET /reports/by-league
 router.get("/by-league", async (req, res): Promise<void> => {
-  const allSelections = await db.select().from(selectionsTable);
+  const userId = (req as any).userId as string;
+  const { allSelections } = await getUserBetsAndSelections(userId);
 
   const leagueMap: Record<string, { count: number; wins: number; losses: number; pending: number }> = {};
 
@@ -128,7 +139,8 @@ router.get("/by-league", async (req, res): Promise<void> => {
 
 // GET /reports/by-market
 router.get("/by-market", async (req, res): Promise<void> => {
-  const allSelections = await db.select().from(selectionsTable);
+  const userId = (req as any).userId as string;
+  const { allSelections } = await getUserBetsAndSelections(userId);
 
   const marketMap: Record<string, { count: number; wins: number; losses: number; pending: number }> = {};
 
@@ -160,12 +172,15 @@ router.get("/by-market", async (req, res): Promise<void> => {
 
 // GET /reports/profit-trend
 router.get("/profit-trend", async (req, res): Promise<void> => {
-  const allBets = await db.select().from(betsTable).orderBy(betsTable.date, betsTable.createdAt);
-  const allSelections = await db.select().from(selectionsTable);
-  const allSystems = await db.select().from(systemStakesTable);
+  const userId = (req as any).userId as string;
+  const { allBets, allSelections, allSystems } = await getUserBetsAndSelections(userId);
+
+  const sortedBets = [...allBets].sort((a, b) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+  );
 
   let cumulative = 0;
-  const points = allBets.map((bet) => {
+  const points = sortedBets.map((bet) => {
     const sels = allSelections.filter((s) => s.betId === bet.id);
     const sys = allSystems.filter((s) => s.betId === bet.id);
     const totals = computeBetTotals(sels, sys);
