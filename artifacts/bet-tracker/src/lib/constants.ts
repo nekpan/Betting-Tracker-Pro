@@ -107,3 +107,35 @@ export const formatPercent = (value: number) => {
 export const formatOdds = (value: number) => {
   return value.toFixed(2);
 };
+
+export const COUNTRY_FLAGS: Record<string, string> = {
+  "International": "🌍", "World": "🌍", "Europe": "🇪🇺",
+  "Africa": "🌍", "Asia": "🌏", "South America": "🌎", "North America": "🌎",
+  "England": "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "Scotland": "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "Wales": "🏴󠁧󠁢󠁷󠁬󠁳󠁿",
+  "Spain": "🇪🇸", "Germany": "🇩🇪", "Italy": "🇮🇹", "France": "🇫🇷",
+  "Netherlands": "🇳🇱", "Portugal": "🇵🇹", "Belgium": "🇧🇪", "Turkey": "🇹🇷",
+  "Greece": "🇬🇷", "Russia": "🇷🇺", "Ukraine": "🇺🇦", "Poland": "🇵🇱",
+  "Croatia": "🇭🇷", "Serbia": "🇷🇸", "Switzerland": "🇨🇭", "Austria": "🇦🇹",
+  "Denmark": "🇩🇰", "Sweden": "🇸🇪", "Norway": "🇳🇴", "Finland": "🇫🇮",
+  "Czech Republic": "🇨🇿", "Slovakia": "🇸🇰", "Romania": "🇷🇴", "Hungary": "🇭🇺",
+  "Bulgaria": "🇧🇬", "Slovenia": "🇸🇮", "Albania": "🇦🇱", "Kosovo": "🇽🇰",
+  "Bosnia": "🇧🇦", "North Macedonia": "🇲🇰", "Montenegro": "🇲🇪", "Georgia": "🇬🇪",
+  "Armenia": "🇦🇲", "Kazakhstan": "🇰🇿", "Ireland": "🇮🇪", "Iceland": "🇮🇸",
+  "Cyprus": "🇨🇾", "Israel": "🇮🇱", "Belarus": "🇧🇾", "Lithuania": "🇱🇹",
+  "Latvia": "🇱🇻", "Estonia": "🇪🇪", "Moldova": "🇲🇩", "Luxembourg": "🇱🇺",
+  "Malta": "🇲🇹", "Faroe Islands": "🇫🇴", "Andorra": "🇦🇩",
+  "Brazil": "🇧🇷", "Argentina": "🇦🇷", "Colombia": "🇨🇴", "Chile": "🇨🇱",
+  "Uruguay": "🇺🇾", "Paraguay": "🇵🇾", "Ecuador": "🇪🇨", "Peru": "🇵🇪",
+  "Bolivia": "🇧🇴", "Venezuela": "🇻🇪",
+  "USA": "🇺🇸", "Canada": "🇨🇦", "Mexico": "🇲🇽", "Costa Rica": "🇨🇷",
+  "Panama": "🇵🇦", "Honduras": "🇭🇳", "Guatemala": "🇬🇹", "El Salvador": "🇸🇻",
+  "Morocco": "🇲🇦", "Egypt": "🇪🇬", "Nigeria": "🇳🇬", "Ghana": "🇬🇭",
+  "Senegal": "🇸🇳", "South Africa": "🇿🇦", "Cameroon": "🇨🇲", "Tunisia": "🇹🇳",
+  "Algeria": "🇩🇿", "Ivory Coast": "🇨🇮",
+  "Saudi Arabia": "🇸🇦", "UAE": "🇦🇪", "Qatar": "🇶🇦", "Iran": "🇮🇷",
+  "Iraq": "🇮🇶", "Jordan": "🇯🇴", "Bahrain": "🇧🇭", "Kuwait": "🇰🇼",
+  "Japan": "🇯🇵", "South Korea": "🇰🇷", "China": "🇨🇳", "Australia": "🇦🇺",
+  "India": "🇮🇳", "Indonesia": "🇮🇩", "Thailand": "🇹🇭", "Vietnam": "🇻🇳",
+  "Malaysia": "🇲🇾", "New Zealand": "🇳🇿",
+  "Other": "🌐",
+};

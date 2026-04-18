@@ -10,11 +10,15 @@ import {
   UpdateSelectionResultBody,
 } from "@workspace/api-zod";
 import { computeSystemResult, getBetStatus, computeBetTotals } from "../lib/betUtils";
+import { requireAuth } from "../middlewares/requireAuth";
 
 const router = Router();
 
+router.use(requireAuth);
+
 // GET /bets
 router.get("/", async (req, res): Promise<void> => {
+  const userId = (req as any).userId as string;
   const parsed = ListBetsQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -26,10 +30,16 @@ router.get("/", async (req, res): Promise<void> => {
   const allBets = await db
     .select()
     .from(betsTable)
+    .where(eq(betsTable.userId, userId))
     .orderBy(desc(betsTable.date), desc(betsTable.createdAt));
 
-  const allSelections = await db.select().from(selectionsTable);
-  const allSystems = await db.select().from(systemStakesTable);
+  const betIds = allBets.map((b) => b.id);
+  const allSelections = betIds.length
+    ? await db.select().from(selectionsTable).where(inArray(selectionsTable.betId, betIds))
+    : [];
+  const allSystems = betIds.length
+    ? await db.select().from(systemStakesTable).where(inArray(systemStakesTable.betId, betIds))
+    : [];
 
   let betsWithDetails = allBets.map((bet) => {
     const sels = allSelections.filter((s) => s.betId === bet.id);
@@ -67,6 +77,7 @@ router.get("/", async (req, res): Promise<void> => {
 
 // POST /bets
 router.post("/", async (req, res): Promise<void> => {
+  const userId = (req as any).userId as string;
   const parsed = CreateBetBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -76,7 +87,6 @@ router.post("/", async (req, res): Promise<void> => {
   const { date, systemText, selections, systems } = parsed.data;
   const betId = `BET-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 
-  // Compute total stake
   let totalStake = 0;
   for (const sys of systems) {
     const k = parseInt(sys.systemName.split("/")[0]);
@@ -97,6 +107,7 @@ router.post("/", async (req, res): Promise<void> => {
 
   await db.insert(betsTable).values({
     id: betId,
+    userId,
     date,
     stake: totalStake,
     systemText,
@@ -157,6 +168,7 @@ router.post("/", async (req, res): Promise<void> => {
 
 // GET /bets/:betId
 router.get("/:betId", async (req, res): Promise<void> => {
+  const userId = (req as any).userId as string;
   const parsed = GetBetParams.safeParse({ betId: req.params.betId });
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -166,7 +178,7 @@ router.get("/:betId", async (req, res): Promise<void> => {
   const bet = await db
     .select()
     .from(betsTable)
-    .where(eq(betsTable.id, parsed.data.betId))
+    .where(and(eq(betsTable.id, parsed.data.betId), eq(betsTable.userId, userId)))
     .then((rows) => rows[0]);
 
   if (!bet) {
@@ -174,14 +186,8 @@ router.get("/:betId", async (req, res): Promise<void> => {
     return;
   }
 
-  const sels = await db
-    .select()
-    .from(selectionsTable)
-    .where(eq(selectionsTable.betId, bet.id));
-  const sysList = await db
-    .select()
-    .from(systemStakesTable)
-    .where(eq(systemStakesTable.betId, bet.id));
+  const sels = await db.select().from(selectionsTable).where(eq(selectionsTable.betId, bet.id));
+  const sysList = await db.select().from(systemStakesTable).where(eq(systemStakesTable.betId, bet.id));
 
   const systemsDetail = sysList.map((sys) => {
     try {
@@ -213,9 +219,21 @@ router.get("/:betId", async (req, res): Promise<void> => {
 
 // DELETE /bets/:betId
 router.delete("/:betId", async (req, res): Promise<void> => {
+  const userId = (req as any).userId as string;
   const parsed = DeleteBetParams.safeParse({ betId: req.params.betId });
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const bet = await db
+    .select()
+    .from(betsTable)
+    .where(and(eq(betsTable.id, parsed.data.betId), eq(betsTable.userId, userId)))
+    .then((rows) => rows[0]);
+
+  if (!bet) {
+    res.status(404).json({ error: "Bet not found" });
     return;
   }
 
@@ -228,6 +246,7 @@ router.delete("/:betId", async (req, res): Promise<void> => {
 
 // PATCH /bets/:betId/selections/:selectionId
 router.patch("/:betId/selections/:selectionId", async (req, res): Promise<void> => {
+  const userId = (req as any).userId as string;
   const paramsParsed = UpdateSelectionResultParams.safeParse({
     betId: req.params.betId,
     selectionId: Number(req.params.selectionId),
@@ -243,9 +262,29 @@ router.patch("/:betId/selections/:selectionId", async (req, res): Promise<void> 
     return;
   }
 
+  const bet = await db
+    .select()
+    .from(betsTable)
+    .where(and(eq(betsTable.id, paramsParsed.data.betId), eq(betsTable.userId, userId)))
+    .then((rows) => rows[0]);
+
+  if (!bet) {
+    res.status(404).json({ error: "Bet not found" });
+    return;
+  }
+
+  const updateData: Record<string, unknown> = {};
+  const body = bodyParsed.data;
+  if (body.result !== undefined) updateData.result = body.result;
+  if (body.odds !== undefined) updateData.odds = body.odds;
+  if (body.market !== undefined) updateData.market = body.market;
+  if (body.teamHome !== undefined) updateData.teamHome = body.teamHome;
+  if (body.teamAway !== undefined) updateData.teamAway = body.teamAway;
+  if (body.league !== undefined) updateData.league = body.league;
+
   const [updated] = await db
     .update(selectionsTable)
-    .set({ result: bodyParsed.data.result })
+    .set(updateData as any)
     .where(
       and(
         eq(selectionsTable.betId, paramsParsed.data.betId),

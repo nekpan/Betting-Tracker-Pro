@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { TeamCombobox } from "@/components/team-combobox";
 import { MarketCombobox } from "@/components/market-combobox";
+import { LeagueCombobox } from "@/components/league-combobox";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -29,7 +30,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 
@@ -46,7 +46,6 @@ const formSchema = z.object({
   date: z.date({ required_error: "A date is required." }),
   systemText: z.string().min(1, "Required (e.g., 1/1, 2/5,3/5)"),
   selections: z.array(selectionSchema).min(1, "At least 1 selection required"),
-  stakes: z.record(z.string(), z.coerce.number().min(0.01, "Must be > 0"))
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -55,7 +54,7 @@ export default function NewBet() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  
+
   const { data: leaguesData } = useListLeagues();
   const createBet = useCreateBet();
 
@@ -67,7 +66,6 @@ export default function NewBet() {
       selections: [
         { league: "", teamHome: "", teamAway: "", market: "", odds: 1.5, result: "pending" }
       ],
-      stakes: {}
     },
   });
 
@@ -78,19 +76,37 @@ export default function NewBet() {
 
   const watchSystemText = form.watch("systemText");
   const watchSelections = form.watch("selections");
-  const watchStakes = form.watch("stakes");
 
   const systemAnalysis = useMemo(() => {
     return parseSystemText(watchSystemText, watchSelections.length);
   }, [watchSystemText, watchSelections.length]);
 
+  // Local state for stakes — keeps it simple and always controlled
+  const [stakingValues, setStakingValues] = useState<Record<string, string>>({});
+
+  // Auto-add selections when n in system text exceeds current count
+  useEffect(() => {
+    if (!watchSystemText) return;
+    const firstPart = watchSystemText.split(",")[0].trim();
+    const match = firstPart.match(/^(\d+)\/(\d+)$/);
+    if (!match) return;
+    const n = parseInt(match[2], 10);
+    if (n > fields.length) {
+      const toAdd = n - fields.length;
+      for (let i = 0; i < toAdd; i++) {
+        append({ league: "", teamHome: "", teamAway: "", market: "", odds: 1.5, result: "pending" });
+      }
+    }
+  }, [watchSystemText]);
+
   const totalStake = useMemo(() => {
     if (!systemAnalysis.valid) return 0;
     return systemAnalysis.systems.reduce((acc, sys) => {
-      const stakePerCombo = watchStakes[`${sys.k}/${sys.n}`] || 0;
-      return acc + (stakePerCombo * sys.combos);
+      const key = `${sys.k}/${sys.n}`;
+      const v = parseFloat(stakingValues[key] || "0") || 0;
+      return acc + v * sys.combos;
     }, 0);
-  }, [systemAnalysis, watchStakes]);
+  }, [systemAnalysis, stakingValues]);
 
   function onSubmit(data: FormValues) {
     if (!systemAnalysis.valid) {
@@ -98,13 +114,16 @@ export default function NewBet() {
       return;
     }
 
-    const systems = systemAnalysis.systems.map(sys => ({
-      systemName: `${sys.k}/${sys.n}`,
-      stakePerCombo: data.stakes[`${sys.k}/${sys.n}`] || 0
-    }));
+    const systems = systemAnalysis.systems.map(sys => {
+      const key = `${sys.k}/${sys.n}`;
+      return {
+        systemName: key,
+        stakePerCombo: parseFloat(stakingValues[key] || "0") || 0,
+      };
+    });
 
     if (systems.some(s => s.stakePerCombo <= 0)) {
-      toast({ title: "All valid systems must have a stake > 0", variant: "destructive" });
+      toast({ title: "All systems must have a stake > 0", variant: "destructive" });
       return;
     }
 
@@ -122,7 +141,7 @@ export default function NewBet() {
         toast({ title: "Bet created successfully" });
         setLocation("/bets");
       },
-      onError: (e) => {
+      onError: () => {
         toast({ title: "Failed to create bet", variant: "destructive" });
       }
     });
@@ -134,7 +153,7 @@ export default function NewBet() {
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Card>
               <CardContent className="pt-6 space-y-4">
@@ -202,27 +221,29 @@ export default function NewBet() {
               </CardHeader>
               <CardContent className="space-y-4">
                 {!systemAnalysis.valid ? (
-                  <p className="text-sm text-destructive">Invalid system format or n does not match selection count.</p>
+                  <p className="text-sm text-destructive">
+                    Invalid system — check format (e.g. 2/2) and make sure the number of selections matches.
+                  </p>
                 ) : (
                   <>
                     {systemAnalysis.systems.map((sys) => {
-                      const name = `${sys.k}/${sys.n}`;
+                      const key = `${sys.k}/${sys.n}`;
                       return (
-                        <div key={name} className="flex items-center justify-between gap-4">
+                        <div key={key} className="flex items-center justify-between gap-4">
                           <div className="flex-1 text-sm">
-                            <span className="font-semibold">{name}</span> ({sys.combos} combos)
+                            <span className="font-semibold">{key}</span>{" "}
+                            <span className="text-muted-foreground">({sys.combos} combo{sys.combos !== 1 ? "s" : ""})</span>
                           </div>
-                          <div className="w-32">
-                            <FormField
-                              control={form.control}
-                              name={`stakes.${name}`}
-                              render={({ field }) => (
-                                <FormItem>
-                                  <FormControl>
-                                    <Input type="number" step="0.01" placeholder="Stake/combo" {...field} />
-                                  </FormControl>
-                                </FormItem>
-                              )}
+                          <div className="w-36">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              placeholder="Stake / combo"
+                              value={stakingValues[key] ?? ""}
+                              onChange={(e) =>
+                                setStakingValues(prev => ({ ...prev, [key]: e.target.value }))
+                              }
                             />
                           </div>
                         </div>
@@ -241,7 +262,12 @@ export default function NewBet() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Selections</CardTitle>
-              <Button type="button" variant="outline" size="sm" onClick={() => append({ league: "", teamHome: "", teamAway: "", market: "", odds: 1.5, result: "pending" })}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => append({ league: "", teamHome: "", teamAway: "", market: "", odds: 1.5, result: "pending" })}
+              >
                 <Plus className="w-4 h-4 mr-2" /> Add
               </Button>
             </CardHeader>
@@ -252,45 +278,23 @@ export default function NewBet() {
                     <FormField
                       control={form.control}
                       name={`selections.${index}.league`}
-                      render={({ field }) => {
-                        const grouped = (leaguesData?.data ?? []).reduce<Record<string, typeof leaguesData.data>>((acc, l) => {
-                          const key = l.country ?? "Other";
-                          if (!acc[key]) acc[key] = [];
-                          acc[key].push(l);
-                          return acc;
-                        }, {});
-                        const sortedCountries = Object.keys(grouped).sort((a, b) => {
-                          const priority = ["International", "England", "Spain", "Germany", "Italy", "France"];
-                          const ai = priority.indexOf(a), bi = priority.indexOf(b);
-                          if (ai !== -1 && bi !== -1) return ai - bi;
-                          if (ai !== -1) return -1;
-                          if (bi !== -1) return 1;
-                          return a.localeCompare(b);
-                        });
-                        return (
-                          <FormItem>
-                            <FormLabel>League</FormLabel>
-                            <Select onValueChange={(v) => { field.onChange(v); form.setValue(`selections.${index}.teamHome`, ""); form.setValue(`selections.${index}.teamAway`, ""); }} defaultValue={field.value}>
-                              <FormControl>
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select league" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent className="max-h-72">
-                                {sortedCountries.map((country) => (
-                                  <SelectGroup key={country}>
-                                    <SelectLabel className="text-xs text-muted-foreground">{country}</SelectLabel>
-                                    {grouped[country].map((l) => (
-                                      <SelectItem key={l.id} value={l.name}>{l.name}</SelectItem>
-                                    ))}
-                                  </SelectGroup>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        );
-                      }}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>League</FormLabel>
+                          <FormControl>
+                            <LeagueCombobox
+                              leagues={leaguesData?.data ?? []}
+                              value={field.value}
+                              onChange={(v) => {
+                                field.onChange(v);
+                                form.setValue(`selections.${index}.teamHome`, "");
+                                form.setValue(`selections.${index}.teamAway`, "");
+                              }}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
 
                     <FormField
@@ -361,24 +365,31 @@ export default function NewBet() {
                         <FormItem>
                           <FormLabel>Odds</FormLabel>
                           <FormControl>
-                            <Input type="number" step="0.01" {...field} />
+                            <Input
+                              type="number"
+                              step="0.01"
+                              {...field}
+                              value={field.value ?? ""}
+                            />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
                   </div>
-                  
+
                   {fields.length > 1 && (
-                    <Button 
-                      type="button" 
-                      variant="ghost" 
-                      size="icon" 
-                      className="text-destructive mt-8 md:mt-0"
-                      onClick={() => remove(index)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive"
+                        onClick={() => remove(index)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </div>
                   )}
                 </div>
               ))}
@@ -386,7 +397,11 @@ export default function NewBet() {
           </Card>
 
           <div className="flex justify-end">
-            <Button type="submit" size="lg" disabled={createBet.isPending || !systemAnalysis.valid}>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={createBet.isPending || !systemAnalysis.valid}
+            >
               {createBet.isPending ? "Creating..." : "Create Bet"}
             </Button>
           </div>
